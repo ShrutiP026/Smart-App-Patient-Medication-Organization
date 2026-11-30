@@ -387,20 +387,49 @@
 
       var details = [];
       var doseAndRate = Array.isArray(dosage.doseAndRate) ? dosage.doseAndRate[0] : null;
-      var dose = doseAndRate && doseAndRate.doseQuantity
-        ? formatDosageQuantity(doseAndRate.doseQuantity)
-        : "";
-      if (dose) details.push(dose);
+      var dose = formatDosageAmount(doseAndRate);
+      var rawRoute = codeText(dosage.route);
+      var route = /(^|[\\s,])(oral|po)([\\s,]|$)|by mouth/i.test(rawRoute)
+        ? "by mouth"
+        : rawRoute;
 
-      var route = codeText(dosage.route);
-      if (route) {
-        details.push(/^(oral|po|by mouth)$/i.test(route) ? "by mouth" : route);
+      if (dose && route === "by mouth") {
+        details.push("Take " + dose + " by mouth");
+      } else if (dose && route) {
+        details.push("Administer " + dose + " " + route);
+      } else if (dose) {
+        details.push(dose);
+      } else if (route) {
+        details.push(route);
       }
 
       var timing = formatDosageTiming(dosage.timing);
       if (timing) details.push(timing);
 
+      if (dosage.asNeededBoolean === true) {
+        var reason = codeText(dosage.asNeededCodeableConcept);
+        details.push(reason ? "as needed for " + reason : "as needed");
+      } else if (dosage.asNeededCodeableConcept) {
+        var asNeededReason = codeText(dosage.asNeededCodeableConcept);
+        details.push(asNeededReason ? "as needed for " + asNeededReason : "as needed");
+      }
+
       return details.join(" ") || "";
+    }
+
+    // This reads the prescribed doseQuantity or doseRange fields; the patient
+    // should see the dose recorded in their MedicationRequest.
+    function formatDosageAmount(doseAndRate) {
+      if (!doseAndRate) return "";
+      if (doseAndRate.doseQuantity) {
+        return formatDosageQuantity(doseAndRate.doseQuantity);
+      }
+      var range = doseAndRate.doseRange;
+      if (!range) return "";
+      var low = formatDosageQuantity(range.low);
+      var high = formatDosageQuantity(range.high);
+      if (low && high) return low + " to " + high;
+      return low || high;
     }
 
     // This reads doseQuantity.value and its unit from Dosage.doseAndRate;
@@ -411,8 +440,8 @@
       return String(quantity.value) + (unit ? " " + unit : "");
     }
 
-    // This reads timing text or repeat frequency/period fields; the patient
-    // should see the schedule recorded in their prescription.
+    // This reads timing text or repeat frequency/period fields; it does not
+    // assume a schedule when the prescription omits a time unit.
     function formatDosageTiming(timing) {
       if (!timing) return "";
       var label = codeText(timing.code);
@@ -421,11 +450,22 @@
       var repeat = timing.repeat;
       if (!repeat || repeat.frequency == null) return "";
       var frequency = Number(repeat.frequency);
-      var period = Number(repeat.period || 1);
-      var unit = repeat.periodUnit || "d";
+      if (!Number.isFinite(frequency) || frequency < 1) return "";
+      var frequencyMax = repeat.frequencyMax == null ? frequency : Number(repeat.frequencyMax);
+      if (!Number.isFinite(frequencyMax) || frequencyMax < frequency) return "";
       var times = ({ 1: "once", 2: "twice", 3: "three times" }[frequency])
         || (frequency + " times");
+      if (frequencyMax !== frequency) {
+        var maxTimes = ({ 2: "twice", 3: "three times" }[frequencyMax])
+          || (frequencyMax + " times");
+        times = frequency + " to " + frequencyMax + " times";
+        if (frequency === 1) times = "once to " + maxTimes.replace(/ times$/, "");
+      }
 
+      var unit = repeat.periodUnit;
+      if (!unit) return times;
+      var period = repeat.period == null ? 1 : Number(repeat.period);
+      if (!Number.isFinite(period) || period <= 0) return "";
       if (period === 1 && unit === "d") return times + " daily";
       var unitNames = { h: "hour", d: "day", wk: "week", mo: "month", a: "year" };
       var unitName = unitNames[unit] || unit;
