@@ -327,13 +327,13 @@
         var timing = dosage.timing;
         var repeat = timing && timing.repeat;
         if (repeat && repeat.frequency != null && repeat.periodUnit === "d"
-            && Number(repeat.period == null ? 1 : repeat.period) === 1
+            && Number(repeat.period) === 1
             && Number(repeat.frequency) > 0) {
           return true;
         }
         var text = dosage.text || "";
-        return /\\b(daily|every day|once a day|once daily)\\b/i.test(text)
-          && !/\\b(as needed|prn)\\b/i.test(text);
+        return /\b(daily|every day|once a day|once daily)\b/i.test(text)
+          && !/\b(as needed|prn)\b/i.test(text);
       });
     }
 
@@ -406,7 +406,12 @@
 
         var question = document.createElement("p");
         question.className = "medication-question";
-        question.textContent = "Did you take this medication today?";
+        var selectedLabel = selected.toLocaleDateString(undefined, {
+          weekday: "long", month: "long", day: "numeric"
+        });
+        question.textContent = medicationTracker.selectedDate === localDateKey(new Date())
+          ? "Did you take this medication today?"
+          : "Did you take this medication on " + selectedLabel + "?";
         card.appendChild(question);
 
         var group = document.createElement("div");
