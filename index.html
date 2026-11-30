@@ -56,6 +56,10 @@
     .summary-list { display: grid; gap: 0.55rem; margin: 0; padding: 0; list-style: none; }
     .summary-list li { padding: 0.65rem 0.75rem; border: 1px solid #e5eeec; border-radius: 0.6rem; background: #f8fbfa; overflow-wrap: anywhere; }
     .summary-list li:only-child { color: var(--muted); }
+    .demo-example { margin-top: 1rem; padding: 0.85rem 0.9rem; border: 1px dashed #8ba9a4; border-radius: 0.65rem; background: #f2f8f6; }
+    .demo-example summary { color: var(--teal-dark); font-weight: 700; cursor: pointer; }
+    .demo-example p { margin: 0.65rem 0 0; color: var(--muted); }
+    .demo-example strong { color: var(--ink); }
     #results-card { grid-column: 1 / -1; }
     #results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .share-card { margin-top: 1rem; padding: clamp(1.2rem, 4vw, 1.6rem); }
@@ -123,6 +127,12 @@
         <section class="card summary-card" aria-labelledby="medications-heading">
           <h2 id="medications-heading">Medications</h2>
           <ul id="medications" class="summary-list"></ul>
+          <details class="demo-example">
+            <summary>View demo instruction example</summary>
+            <p><strong>Sample medication — demonstration only</strong></p>
+            <p>Example instruction: Take 1 tablet by mouth once daily.</p>
+            <p>This is fictional example text, not a real prescription or medical advice. Patient directions appear above only when supplied in the MedicationRequest.</p>
+          </details>
         </section>
         <section class="card summary-card" aria-labelledby="immunizations-heading">
           <h2 id="immunizations-heading">Immunizations</h2>
