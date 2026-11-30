@@ -56,10 +56,6 @@
     .summary-list { display: grid; gap: 0.55rem; margin: 0; padding: 0; list-style: none; }
     .summary-list li { padding: 0.65rem 0.75rem; border: 1px solid #e5eeec; border-radius: 0.6rem; background: #f8fbfa; overflow-wrap: anywhere; }
     .summary-list li:only-child { color: var(--muted); }
-    .demo-example { margin-top: 1rem; padding: 0.85rem 0.9rem; border: 1px dashed #8ba9a4; border-radius: 0.65rem; background: #f2f8f6; }
-    .demo-example summary { color: var(--teal-dark); font-weight: 700; cursor: pointer; }
-    .demo-example p { margin: 0.65rem 0 0; color: var(--muted); }
-    .demo-example strong { color: var(--ink); }
     #results-card { grid-column: 1 / -1; }
     #results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .share-card { margin-top: 1rem; padding: clamp(1.2rem, 4vw, 1.6rem); }
@@ -127,12 +123,6 @@
         <section class="card summary-card" aria-labelledby="medications-heading">
           <h2 id="medications-heading">Medications</h2>
           <ul id="medications" class="summary-list"></ul>
-          <details class="demo-example">
-            <summary>View demo instruction example</summary>
-            <p><strong>Sample medication — demonstration only</strong></p>
-            <p>Example instruction: Take 1 tablet by mouth once daily.</p>
-            <p>This is fictional example text, not a real prescription or medical advice. Patient directions appear above only when supplied in the MedicationRequest.</p>
-          </details>
         </section>
         <section class="card summary-card" aria-labelledby="immunizations-heading">
           <h2 id="immunizations-heading">Immunizations</h2>
@@ -374,6 +364,8 @@
     // This reads the medication name and dosageInstruction.text from each
     // MedicationRequest; the student should see the prescribed directions or
     // "Instructions not recorded" when the request has no written directions.
+    // This reads the medication name and its MedicationRequest dosage instructions;
+    // the patient should see prescribed wording or structured directions from their record.
     function medicationName(resource) {
       var name = codeText(resource.medicationCodeableConcept)
         || (resource.medicationReference && resource.medicationReference.display)
@@ -381,12 +373,63 @@
       var dosageInstructions = Array.isArray(resource.dosageInstruction)
         ? resource.dosageInstruction
         : [];
-      var instructions = dosageInstructions.map(function (dosage) {
-        return dosage && dosage.text ? dosage.text.trim() : "";
-      }).filter(Boolean);
+      var instructions = dosageInstructions.map(formatDosageInstruction).filter(Boolean);
       return name + " — " + (instructions.length
         ? instructions.join("; ")
         : "Instructions not recorded");
+    }
+
+    // This reads dosageInstruction.text first, then doseAndRate, route, and timing;
+    // the patient should see only directions supported by their prescription data.
+    function formatDosageInstruction(dosage) {
+      if (!dosage) return "";
+      if (dosage.text && dosage.text.trim()) return dosage.text.trim();
+
+      var details = [];
+      var doseAndRate = Array.isArray(dosage.doseAndRate) ? dosage.doseAndRate[0] : null;
+      var dose = doseAndRate && doseAndRate.doseQuantity
+        ? formatDosageQuantity(doseAndRate.doseQuantity)
+        : "";
+      if (dose) details.push(dose);
+
+      var route = codeText(dosage.route);
+      if (route) {
+        details.push(/^(oral|po|by mouth)$/i.test(route) ? "by mouth" : route);
+      }
+
+      var timing = formatDosageTiming(dosage.timing);
+      if (timing) details.push(timing);
+
+      return details.join(" ") || "";
+    }
+
+    // This reads doseQuantity.value and its unit from Dosage.doseAndRate;
+    // the patient should see the recorded amount, without a guessed dose.
+    function formatDosageQuantity(quantity) {
+      if (!quantity || quantity.value == null) return "";
+      var unit = quantity.unit || quantity.code || "";
+      return String(quantity.value) + (unit ? " " + unit : "");
+    }
+
+    // This reads timing text or repeat frequency/period fields; the patient
+    // should see the schedule recorded in their prescription.
+    function formatDosageTiming(timing) {
+      if (!timing) return "";
+      var label = codeText(timing.code);
+      if (label) return label;
+
+      var repeat = timing.repeat;
+      if (!repeat || repeat.frequency == null) return "";
+      var frequency = Number(repeat.frequency);
+      var period = Number(repeat.period || 1);
+      var unit = repeat.periodUnit || "d";
+      var times = ({ 1: "once", 2: "twice", 3: "three times" }[frequency])
+        || (frequency + " times");
+
+      if (period === 1 && unit === "d") return times + " daily";
+      var unitNames = { h: "hour", d: "day", wk: "week", mo: "month", a: "year" };
+      var unitName = unitNames[unit] || unit;
+      return times + " every " + period + " " + unitName + (period === 1 ? "" : "s");
     }
 
     function resultLine(resource) {
