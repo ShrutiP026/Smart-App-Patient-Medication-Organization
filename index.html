@@ -298,14 +298,13 @@
     // This prepares the current week's check-in for active medication requests;
     // the patient should see daily medicines and a day selector without changing the record.
     function renderMedicationTracker(medications, patientId) {
-      var excludedStatuses = ["cancelled", "stopped", "completed", "entered-in-error", "on-hold"];
       medicationTracker.patientId = patientId;
       medicationTracker.weekStart = new Date();
       medicationTracker.weekStart.setHours(0, 0, 0, 0);
       medicationTracker.weekStart.setDate(medicationTracker.weekStart.getDate() - medicationTracker.weekStart.getDay());
       medicationTracker.selectedDate = localDateKey(new Date());
       medicationTracker.medications = medications.filter(function (medication) {
-        return excludedStatuses.indexOf(medication.status) === -1;
+        return medication.status === "active";
       }).map(function (medication, index) {
         return {
           id: medication.id || medication.medicationReference && medication.medicationReference.reference || "request-" + index,
