@@ -58,6 +58,29 @@
     .summary-list li:only-child { color: var(--muted); }
     #results-card { grid-column: 1 / -1; }
     #results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tracker-card { margin-top: 1rem; padding: clamp(1.2rem, 4vw, 1.6rem); }
+    .tracker-intro { max-width: 48rem; color: var(--muted); }
+    .tracker-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.45rem; margin: 1rem 0; }
+    .week-day { display: grid; min-height: 4rem; align-content: center; justify-items: center; gap: 0.1rem; padding: 0.45rem 0.2rem; border: 1px solid var(--line); border-radius: 0.65rem; background: #f8fbfa; color: var(--ink); cursor: pointer; }
+    .week-day[aria-pressed="true"] { border-color: var(--teal); background: #e1f1ed; box-shadow: inset 0 0 0 1px var(--teal); }
+    .week-day-name { font-size: 0.75rem; font-weight: 700; }
+    .week-day-number { font-size: 1rem; font-weight: 750; }
+    .tracker-date { margin: 0 0 0.85rem; font-weight: 700; }
+    .medication-check-list { display: grid; gap: 0.75rem; }
+    .medication-check { padding: 0.9rem; border: 1px solid var(--line); border-radius: 0.75rem; background: #fbfdfc; }
+    .medication-check h3 { margin: 0 0 0.2rem; font-size: 1rem; }
+    .medication-directions { margin: 0 0 0.7rem; color: var(--muted); }
+    .medication-question { margin: 0 0 0.55rem; font-weight: 650; }
+    .checkin-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .checkin-choice { min-height: 2.65rem; padding: 0.55rem 0.75rem; border: 1px solid #b8cbc7; border-radius: 0.55rem; background: white; color: var(--ink); font-weight: 650; cursor: pointer; }
+    .checkin-choice[aria-pressed="true"] { border-color: var(--teal-dark); background: var(--teal-dark); color: white; }
+    .checkin-choice:disabled { cursor: not-allowed; opacity: 0.55; }
+    .checkin-status { margin: 0.55rem 0 0; color: var(--muted); font-size: 0.9rem; }
+    .tracker-empty { padding: 0.75rem; border-radius: 0.6rem; background: #f3f7f6; color: var(--muted); }
+    .tracker-unscheduled { margin-top: 1rem; padding-top: 0.85rem; border-top: 1px solid var(--line); }
+    .tracker-unscheduled h3 { font-size: 0.95rem; }
+    .tracker-unscheduled ul { margin: 0; padding-left: 1.2rem; color: var(--muted); }
+    .tracker-note { margin: 0.9rem 0 0; color: var(--muted); font-size: 0.875rem; }
     .share-card { margin-top: 1rem; padding: clamp(1.2rem, 4vw, 1.6rem); }
     .share-card p { color: var(--muted); }
     button, textarea { font: inherit; }
@@ -134,6 +157,16 @@
         </section>
       </div>
 
+      <section class="card tracker-card" aria-labelledby="tracker-heading">
+        <p class="eyebrow">Medication routine</p>
+        <h2 id="tracker-heading">Weekly medication check-in</h2>
+        <p class="tracker-intro">Choose a day, then record whether you took each medication with a clear daily schedule. For other medicines, follow the instructions on your prescription.</p>
+        <div id="tracker-week" class="tracker-week" role="group" aria-label="Choose a day this week"></div>
+        <p id="tracker-date" class="tracker-date" aria-live="polite"></p>
+        <div id="tracker-content"></div>
+        <p class="tracker-note">Check-ins are saved in this browser on this device. They do not sync to other devices.</p>
+      </section>
+
       <section class="card share-card" aria-labelledby="sharing-heading">
         <p class="eyebrow">Share securely</p>
         <h2 id="sharing-heading">SMART Health Link</h2>
@@ -155,6 +188,13 @@
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
     var summary = null;
+    var medicationTracker = {
+      patientId: null,
+      medications: [],
+      selectedDate: "",
+      weekStart: null,
+      statuses: {}
+    };
 
     FHIR.oauth2.ready()
       .then(loadSummary)
@@ -173,6 +213,20 @@
       createHealthLink(summary).catch(function (error) {
         document.getElementById("share-status").textContent = error.message || String(error);
       });
+    });
+
+    document.getElementById("tracker-week").addEventListener("click", function (event) {
+      var button = event.target.closest ? event.target.closest("button[data-date]") : null;
+      if (!button) return;
+      medicationTracker.selectedDate = button.getAttribute("data-date");
+      renderTrackerWeek();
+      renderMedicationCheckins();
+    });
+
+    document.getElementById("tracker-content").addEventListener("click", function (event) {
+      var button = event.target.closest ? event.target.closest("button[data-status]") : null;
+      if (!button || button.disabled) return;
+      recordMedicationCheckin(button.getAttribute("data-medication-id"), button.getAttribute("data-status"));
     });
 
     // The sandbox does not implement Patient/$summary. These reads are the
@@ -222,6 +276,7 @@
       fillList("medications", data.medications, medicationName);
       fillList("immunizations", data.immunizations, function (item) { return codeText(item.vaccineCode); });
       fillList("results", data.results, resultLine);
+      renderMedicationTracker(data.medications, patient.id);
     }
 
     function fillList(id, items, label) {
@@ -238,6 +293,233 @@
         li.textContent = label(item) || "Unnamed";
         list.appendChild(li);
       });
+    }
+
+    // This prepares the current week's check-in for active medication requests;
+    // the patient should see daily medicines and a day selector without changing the record.
+    function renderMedicationTracker(medications, patientId) {
+      var excludedStatuses = ["cancelled", "stopped", "completed", "entered-in-error", "on-hold"];
+      medicationTracker.patientId = patientId;
+      medicationTracker.weekStart = new Date();
+      medicationTracker.weekStart.setHours(0, 0, 0, 0);
+      medicationTracker.weekStart.setDate(medicationTracker.weekStart.getDate() - medicationTracker.weekStart.getDay());
+      medicationTracker.selectedDate = localDateKey(new Date());
+      medicationTracker.medications = medications.filter(function (medication) {
+        return excludedStatuses.indexOf(medication.status) === -1;
+      }).map(function (medication, index) {
+        return {
+          id: medication.id || medication.medicationReference && medication.medicationReference.reference || "request-" + index,
+          resource: medication,
+          daily: hasClearDailySchedule(medication)
+        };
+      });
+      medicationTracker.statuses = readMedicationCheckins(patientId);
+      renderTrackerWeek();
+      renderMedicationCheckins();
+    }
+
+    // This checks dosageInstruction.text and timing.repeat for a clear daily schedule;
+    // the patient should see check-in buttons only for medicines recorded as daily.
+    function hasClearDailySchedule(medication) {
+      var instructions = Array.isArray(medication.dosageInstruction) ? medication.dosageInstruction : [];
+      return instructions.some(function (dosage) {
+        if (!dosage || dosage.asNeededBoolean === true || dosage.asNeededCodeableConcept) return false;
+        var timing = dosage.timing;
+        var repeat = timing && timing.repeat;
+        if (repeat && repeat.frequency != null && repeat.periodUnit === "d"
+            && Number(repeat.period == null ? 1 : repeat.period) === 1
+            && Number(repeat.frequency) > 0) {
+          return true;
+        }
+        var text = dosage.text || "";
+        return /\\b(daily|every day|once a day|once daily)\\b/i.test(text)
+          && !/\\b(as needed|prn)\\b/i.test(text);
+      });
+    }
+
+    // This renders seven local calendar dates and marks the selected date accessibly;
+    // the patient should see a clear week strip with the current day selected.
+    function renderTrackerWeek() {
+      var strip = document.getElementById("tracker-week");
+      strip.textContent = "";
+      for (var dayOffset = 0; dayOffset < 7; dayOffset += 1) {
+        var date = new Date(medicationTracker.weekStart);
+        date.setDate(date.getDate() + dayOffset);
+        var key = localDateKey(date);
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "week-day";
+        button.setAttribute("data-date", key);
+        button.setAttribute("aria-pressed", key === medicationTracker.selectedDate ? "true" : "false");
+        button.setAttribute("aria-label", date.toLocaleDateString(undefined, {
+          weekday: "long", month: "long", day: "numeric"
+        }));
+        var name = document.createElement("span");
+        name.className = "week-day-name";
+        name.textContent = date.toLocaleDateString(undefined, { weekday: "short" });
+        var number = document.createElement("span");
+        number.className = "week-day-number";
+        number.textContent = String(date.getDate());
+        button.appendChild(name);
+        button.appendChild(number);
+        strip.appendChild(button);
+      }
+    }
+
+    // This lists only medications with a clear daily schedule for the selected day;
+    // the patient should see taken/not-taken/unsure choices and unscheduled medicines separately.
+    function renderMedicationCheckins() {
+      var container = document.getElementById("tracker-content");
+      container.textContent = "";
+      var selected = dateFromLocalKey(medicationTracker.selectedDate);
+      document.getElementById("tracker-date").textContent = selected.toLocaleDateString(undefined, {
+        weekday: "long", month: "long", day: "numeric"
+      });
+
+      var scheduled = medicationTracker.medications.filter(function (item) { return item.daily; });
+      var unscheduled = medicationTracker.medications.filter(function (item) { return !item.daily; });
+      if (scheduled.length === 0) {
+        var empty = document.createElement("p");
+        empty.className = "tracker-empty";
+        empty.textContent = "No medication with a clear daily schedule was found in the prescription record.";
+        container.appendChild(empty);
+      }
+
+      var futureDate = medicationTracker.selectedDate > localDateKey(new Date());
+      scheduled.forEach(function (item) {
+        var fullLabel = medicationName(item.resource);
+        var splitAt = fullLabel.indexOf(" — ");
+        var name = splitAt < 0 ? fullLabel : fullLabel.slice(0, splitAt);
+        var directions = splitAt < 0 ? "" : fullLabel.slice(splitAt + 3);
+        var card = document.createElement("article");
+        card.className = "medication-check";
+
+        var heading = document.createElement("h3");
+        heading.textContent = name;
+        card.appendChild(heading);
+        if (directions && directions !== "Instructions not recorded") {
+          var directionText = document.createElement("p");
+          directionText.className = "medication-directions";
+          directionText.textContent = directions;
+          card.appendChild(directionText);
+        }
+
+        var question = document.createElement("p");
+        question.className = "medication-question";
+        question.textContent = "Did you take this medication today?";
+        card.appendChild(question);
+
+        var group = document.createElement("div");
+        group.className = "checkin-choices";
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", "Medication check-in for " + name);
+        var choices = [
+          { value: "taken", label: "Yes, taken" },
+          { value: "not-taken", label: "No, not taken" },
+          { value: "unsure", label: "Not sure" }
+        ];
+        var current = getMedicationStatus(item.id, medicationTracker.selectedDate);
+        choices.forEach(function (choice) {
+          var button = document.createElement("button");
+          button.type = "button";
+          button.className = "checkin-choice";
+          button.textContent = choice.label;
+          button.setAttribute("data-status", choice.value);
+          button.setAttribute("data-medication-id", item.id);
+          button.setAttribute("aria-pressed", current === choice.value ? "true" : "false");
+          button.disabled = futureDate;
+          group.appendChild(button);
+        });
+        card.appendChild(group);
+
+        var status = document.createElement("p");
+        status.className = "checkin-status";
+        status.textContent = futureDate
+          ? "Scheduled for this day. Check in after taking it."
+          : "Status: " + (current ? statusLabel(current) : "Not recorded");
+        card.appendChild(status);
+        container.appendChild(card);
+      });
+
+      if (unscheduled.length) {
+        var other = document.createElement("section");
+        other.className = "tracker-unscheduled";
+        var otherHeading = document.createElement("h3");
+        otherHeading.textContent = "Other medication schedules";
+        other.appendChild(otherHeading);
+        var note = document.createElement("p");
+        note.className = "muted";
+        note.textContent = "These medicines do not have a clear daily schedule in the prescription record, so they are not marked as due each day.";
+        other.appendChild(note);
+        var list = document.createElement("ul");
+        unscheduled.forEach(function (item) {
+          var li = document.createElement("li");
+          li.textContent = medicationName(item.resource);
+          list.appendChild(li);
+        });
+        other.appendChild(list);
+        container.appendChild(other);
+      }
+    }
+
+    // This reads saved check-ins for the signed-in patient from localStorage;
+    // the patient should see this browser's previous answers for the selected date.
+    function readMedicationCheckins(patientId) {
+      try {
+        var saved = localStorage.getItem("medication-checkins:" + patientId);
+        return saved ? JSON.parse(saved) : {};
+      } catch (error) {
+        return {};
+      }
+    }
+
+    // This saves the chosen status for one medication and local date;
+    // the patient should see the selected answer retained in this browser.
+    function recordMedicationCheckin(medicationId, status) {
+      if (!medicationTracker.statuses[medicationTracker.selectedDate]) {
+        medicationTracker.statuses[medicationTracker.selectedDate] = {};
+      }
+      medicationTracker.statuses[medicationTracker.selectedDate][medicationId] = status;
+      try {
+        localStorage.setItem(
+          "medication-checkins:" + medicationTracker.patientId,
+          JSON.stringify(medicationTracker.statuses)
+        );
+      } catch (error) {
+        // Keep the current choice visible for this page session if browser storage is unavailable.
+      }
+      renderMedicationCheckins();
+    }
+
+    // This reads one saved medication status for a selected date;
+    // the patient should see the same answer reflected in the button and status text.
+    function getMedicationStatus(medicationId, dateKey) {
+      var day = medicationTracker.statuses[dateKey] || {};
+      return day[medicationId] || "";
+    }
+
+    // This labels a saved status in text as well as color;
+    // the patient should see whether the dose is taken, not taken, or uncertain.
+    function statusLabel(status) {
+      return {
+        taken: "Taken",
+        "not-taken": "Not taken",
+        unsure: "Not sure"
+      }[status] || "Not recorded";
+    }
+
+    // This formats and parses local calendar dates without UTC shifting;
+    // the patient should see check-ins attached to the intended day.
+    function localDateKey(date) {
+      var year = date.getFullYear();
+      var month = String(date.getMonth() + 1).padStart(2, "0");
+      var day = String(date.getDate()).padStart(2, "0");
+      return year + "-" + month + "-" + day;
+    }
+
+    function dateFromLocalKey(key) {
+      var parts = key.split("-").map(Number);
+      return new Date(parts[0], parts[1] - 1, parts[2]);
     }
 
     // SMART Health Link: encrypt the IPS, host it on the public SHL demo API,
