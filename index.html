@@ -389,7 +389,7 @@
       var doseAndRate = Array.isArray(dosage.doseAndRate) ? dosage.doseAndRate[0] : null;
       var dose = formatDosageAmount(doseAndRate);
       var rawRoute = codeText(dosage.route);
-      var route = /(^|[\\s,])(oral|po)([\\s,]|$)|by mouth/i.test(rawRoute)
+      var route = /(^|[\s,])(oral|po)([\s,]|$)|by mouth/i.test(rawRoute)
         ? "by mouth"
         : rawRoute;
 
