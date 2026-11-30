@@ -361,10 +361,22 @@
       return (coding && (coding.display || coding.code)) || "";
     }
 
+    // This reads the medication name and dosageInstruction.text from each
+    // MedicationRequest; the student should see the prescribed directions or
+    // "Instructions not recorded" when the request has no written directions.
     function medicationName(resource) {
-      return codeText(resource.medicationCodeableConcept)
+      var name = codeText(resource.medicationCodeableConcept)
         || (resource.medicationReference && resource.medicationReference.display)
         || "Medication";
+      var dosageInstructions = Array.isArray(resource.dosageInstruction)
+        ? resource.dosageInstruction
+        : [];
+      var instructions = dosageInstructions.map(function (dosage) {
+        return dosage && dosage.text ? dosage.text.trim() : "";
+      }).filter(Boolean);
+      return name + " — " + (instructions.length
+        ? instructions.join("; ")
+        : "Instructions not recorded");
     }
 
     function resultLine(resource) {
