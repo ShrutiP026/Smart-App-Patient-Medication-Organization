@@ -7,54 +7,146 @@
   <script src="https://cdn.jsdelivr.net/npm/fhirclient@3.0.1/bundle/fhir-client.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 40rem; line-height: 1.45; padding: 0 1rem; }
-    section { margin-top: 1.5rem; }
-    h2 { font-size: 1.1rem; margin-bottom: 0.3rem; }
-    ul { margin: 0.2rem 0 0; padding-left: 1.2rem; }
+    :root {
+      color-scheme: light;
+      --ink: #173333;
+      --muted: #506968;
+      --teal: #126b66;
+      --teal-dark: #0d5551;
+      --line: #dce8e5;
+      --surface: #edf4f2;
+      --card: #ffffff;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: var(--surface);
+      line-height: 1.55;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: clamp(1rem, 4vw, 2.5rem);
+      background: radial-gradient(ellipse at top left, #dcece8 0, transparent 48%), var(--surface);
+      font-size: 1rem;
+    }
+    main { width: min(100%, 58rem); margin: 0 auto; }
+    h1, h2, p { margin-top: 0; }
+    h1 { margin-bottom: 0.4rem; font-size: clamp(1.9rem, 5vw, 2.7rem); line-height: 1.12; letter-spacing: -0.035em; }
+    h2 { margin-bottom: 0.8rem; font-size: 1.08rem; line-height: 1.25; }
+    .page-header { margin: 0 0 1.5rem; }
+    .eyebrow { margin: 0 0 0.5rem; color: var(--teal); font-size: 0.75rem; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase; }
+    .lead { max-width: 44rem; margin: 0; color: var(--muted); font-size: 1.05rem; }
+    .card { border: 1px solid var(--line); border-radius: 1rem; background: var(--card); box-shadow: 0 0.5rem 1.5rem rgb(23 51 51 / 5%); }
+    .signed-out { padding: clamp(1.25rem, 4vw, 2rem); }
+    .signed-out p { max-width: 42rem; color: var(--muted); }
+    .signed-out ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0.85rem 1.2rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+    a { color: var(--teal-dark); font-weight: 650; text-underline-offset: 0.18em; }
+    a:hover { color: #083f3c; }
+    a:focus-visible, button:focus-visible, textarea:focus-visible { outline: 3px solid #2e9088; outline-offset: 3px; }
+    .button { display: inline-flex; min-height: 2.85rem; align-items: center; justify-content: center; padding: 0.7rem 1.1rem; border: 0; border-radius: 0.65rem; background: var(--teal); color: white; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+    .button:hover { background: var(--teal-dark); color: white; }
+    .record-header { margin: 1.5rem 0 1rem; }
+    .patient-card { display: flex; align-items: center; gap: 1rem; margin: 1rem 0 1.25rem; padding: 1.2rem 1.35rem; }
+    .patient-mark { display: grid; width: 3rem; height: 3rem; flex: 0 0 3rem; place-items: center; border-radius: 50%; background: #e1f1ed; color: var(--teal-dark); font-size: 1.2rem; font-weight: 750; }
+    .patient-card h2 { margin: 0 0 0.3rem; }
+    .identity { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+    .summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+    .summary-card { min-width: 0; padding: 1.2rem 1.25rem; }
+    .summary-card h2 { display: flex; align-items: center; gap: 0.55rem; }
+    .summary-list { display: grid; gap: 0.55rem; margin: 0; padding: 0; list-style: none; }
+    .summary-list li { padding: 0.65rem 0.75rem; border: 1px solid #e5eeec; border-radius: 0.6rem; background: #f8fbfa; overflow-wrap: anywhere; }
+    .summary-list li:only-child { color: var(--muted); }
+    #results-card { grid-column: 1 / -1; }
+    #results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .share-card { margin-top: 1rem; padding: clamp(1.2rem, 4vw, 1.6rem); }
+    .share-card p { color: var(--muted); }
     button, textarea { font: inherit; }
-    textarea { width: 100%; min-height: 6rem; }
-    .error { color: #8a1f1f; }
-    .muted { color: #444; }
-    #qr { display: none; margin-top: 0.75rem; }
+    textarea { display: block; width: 100%; min-height: 6rem; margin-top: 0.8rem; padding: 0.75rem; border: 1px solid #b8cbc7; border-radius: 0.6rem; background: #fbfdfc; color: var(--ink); overflow-wrap: anywhere; }
+    #share-status { min-height: 1.5em; margin-bottom: 0; }
+    #qr { display: none; width: fit-content; margin: 1rem 0 0; padding: 0.75rem; border: 1px solid var(--line); border-radius: 0.75rem; background: white; }
+    .record-footer { display: flex; justify-content: flex-end; margin: 1rem 0 0; padding: 0.75rem 0; }
+    .error { margin-top: 1rem; padding: 0.9rem 1rem; border: 1px solid #edb9b9; border-radius: 0.65rem; background: #fff3f3; color: #842b2b; }
+    .muted { color: var(--muted); }
+    @media (max-width: 38rem) {
+      body { padding: 1rem; }
+      .summary-grid { grid-template-columns: 1fr; }
+      #results-card { grid-column: auto; }
+      #results { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .card { animation: card-in 300ms ease-out both; }
+      @keyframes card-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    }
   </style>
 </head>
 <body>
   <main>
-    <h1>My summary</h1>
+    <header class="page-header">
+      <p class="eyebrow">SMART Patient App</p>
+      <h1>My health summary</h1>
+      <p class="lead">Your patient information and health records, gathered in one place.</p>
+    </header>
 
-    <section id="signed-out">
-      <p>Sign in as the patient. This app builds an International Patient Summary from your sandbox record, then a SMART Health Link you can scan.</p>
+    <section id="signed-out" class="card signed-out" aria-labelledby="welcome-heading">
+      <p class="eyebrow">Welcome</p>
+      <h2 id="welcome-heading">Your health information, organized</h2>
+      <p>Sign in as the patient to view your summary from the SMART sandbox. You can create a secure SMART Health Link after signing in.</p>
       <ul>
-        <li><a href="./launch.html">Sign in</a></li>
-        <li><a href="./health.html">Health check</a></li>
+        <li><a class="button" href="./launch.html">Sign in</a></li>
+        <li><a href="./health.html">Check app status</a></li>
       </ul>
     </section>
 
-    <section id="record" hidden>
-      <h2>Patient</h2>
-      <p id="identity"></p>
+    <section id="record" hidden aria-labelledby="record-heading">
+      <header class="record-header">
+        <p class="eyebrow">Your record</p>
+        <h2 id="record-heading">Patient summary</h2>
+      </header>
 
-      <h2>Problems</h2>
-      <ul id="problems"></ul>
-      <h2>Allergies</h2>
-      <ul id="allergies"></ul>
-      <h2>Medications</h2>
-      <ul id="medications"></ul>
-      <h2>Immunizations</h2>
-      <ul id="immunizations"></ul>
-      <h2>Results</h2>
-      <ul id="results"></ul>
+      <section class="card patient-card" aria-labelledby="patient-heading">
+        <div class="patient-mark" aria-hidden="true">P</div>
+        <div>
+          <h2 id="patient-heading">Patient</h2>
+          <p id="identity" class="identity"></p>
+        </div>
+      </section>
 
-      <section>
-        <h2>SMART Health Link</h2>
-        <p class="muted">Creates a SMART Health Link and hosts the encrypted summary on the public SHL demo server so you can scan right away.</p>
-        <p><button id="share" type="button">Create health link</button></p>
-        <p id="share-status" class="muted"></p>
-        <textarea id="share-link" hidden readonly></textarea>
+      <div class="summary-grid">
+        <section class="card summary-card" aria-labelledby="problems-heading">
+          <h2 id="problems-heading">Problems</h2>
+          <ul id="problems" class="summary-list"></ul>
+        </section>
+        <section class="card summary-card" aria-labelledby="allergies-heading">
+          <h2 id="allergies-heading">Allergies</h2>
+          <ul id="allergies" class="summary-list"></ul>
+        </section>
+        <section class="card summary-card" aria-labelledby="medications-heading">
+          <h2 id="medications-heading">Medications</h2>
+          <ul id="medications" class="summary-list"></ul>
+        </section>
+        <section class="card summary-card" aria-labelledby="immunizations-heading">
+          <h2 id="immunizations-heading">Immunizations</h2>
+          <ul id="immunizations" class="summary-list"></ul>
+        </section>
+        <section id="results-card" class="card summary-card" aria-labelledby="results-heading">
+          <h2 id="results-heading">Results</h2>
+          <ul id="results" class="summary-list"></ul>
+        </section>
+      </div>
+
+      <section class="card share-card" aria-labelledby="sharing-heading">
+        <p class="eyebrow">Share securely</p>
+        <h2 id="sharing-heading">SMART Health Link</h2>
+        <p>Creates an encrypted summary and hosts it on the SHL demo server so you can scan it with a compatible viewer.</p>
+        <p><button class="button" id="share" type="button">Create health link</button></p>
+        <p id="share-status" class="muted" role="status" aria-live="polite"></p>
+        <textarea id="share-link" aria-label="Health link" hidden readonly></textarea>
         <p id="qr" aria-label="QR code for the SMART Health Link"></p>
       </section>
 
-      <p><a href="./" id="sign-out">Sign out</a></p>
+      <footer class="record-footer">
+        <a href="./" id="sign-out">Sign out</a>
+      </footer>
     </section>
 
     <p id="error" class="error" hidden></p>
